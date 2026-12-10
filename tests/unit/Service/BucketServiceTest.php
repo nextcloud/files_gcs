@@ -13,6 +13,7 @@ use OCA\FilesGCS\ConfigLexicon;
 use OCA\FilesGCS\ObjectStoreConfig;
 use OCA\FilesGCS\Service\BucketService;
 use OCP\AppFramework\Services\IAppConfig;
+use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -34,6 +35,7 @@ final class BucketServiceTest extends TestCase {
 			$this->objectStoreConfig,
 			$this->appConfig,
 			$this->logger,
+			$this->createMock(IEventDispatcher::class),
 		);
 	}
 

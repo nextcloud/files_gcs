@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\FilesGCS\Controller;
 
 use OCA\FilesGCS\AppInfo\Application;
+use OCA\FilesGCS\AuditLog\Operation;
 use OCA\FilesGCS\ConfigLexicon;
 use OCA\FilesGCS\Service\BucketService;
 use OCP\AppFramework\Http;
@@ -17,6 +18,7 @@ use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\AppFramework\Services\IAppConfig;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IRequest;
 
 /**
@@ -28,6 +30,7 @@ class SettingsController extends OCSController {
 		IRequest $request,
 		private IAppConfig $appConfig,
 		private BucketService $bucketService,
+		private IEventDispatcher $eventDispatcher,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -63,6 +66,13 @@ class SettingsController extends OCSController {
 	public function setConfig(bool $autoclassEnabled, string $terminalStorageClass): DataResponse {
 		$this->appConfig->setAppValueBool(ConfigLexicon::AUTOCLASS_ENABLED, $autoclassEnabled);
 		$this->appConfig->setAppValueString(ConfigLexicon::TERMINAL_STORAGE_CLASS, $terminalStorageClass);
+		$this->eventDispatcher->dispatchTyped(Operation::SettingsUpdated->event(
+			'GCS settings were updated: autoclass enabled %s, terminal storage class %s',
+			[
+				'autoclassEnabled' => $autoclassEnabled ? 'true' : 'false',
+				'terminalStorageClass' => $terminalStorageClass,
+			],
+		));
 
 		return new DataResponse([
 			'success' => true,
@@ -104,6 +114,7 @@ class SettingsController extends OCSController {
 		}
 
 		$this->appConfig->setAppValueString(ConfigLexicon::CREDENTIALS, $contents);
+		$this->eventDispatcher->dispatchTyped(Operation::CredentialsUpdated->event('GCS service account credentials were updated'));
 
 		return new DataResponse([
 			'success' => true,
