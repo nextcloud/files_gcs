@@ -19,6 +19,9 @@ use OCP\AppFramework\OCSController;
 use OCP\AppFramework\Services\IAppConfig;
 use OCP\IRequest;
 
+/**
+ * @psalm-api
+ */
 class SettingsController extends OCSController {
 
 	public function __construct(
