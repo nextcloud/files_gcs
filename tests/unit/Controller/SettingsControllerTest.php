@@ -9,12 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\FilesGCS\Tests\Controller;
 
+use OCA\FilesGCS\AuditLog\Operation;
 use OCA\FilesGCS\ConfigLexicon;
 use OCA\FilesGCS\Controller\SettingsController;
 use OCA\FilesGCS\Service\BucketService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Services\IAppConfig;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IRequest;
+use OCP\Log\Audit\CriticalActionPerformedEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
@@ -22,6 +25,7 @@ final class SettingsControllerTest extends TestCase {
 	private IRequest&MockObject $request;
 	private IAppConfig&MockObject $appConfig;
 	private BucketService&MockObject $bucketService;
+	private IEventDispatcher&MockObject $eventDispatcher;
 
 	private SettingsController $controller;
 
@@ -31,11 +35,13 @@ final class SettingsControllerTest extends TestCase {
 		$this->request = $this->createMock(IRequest::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->bucketService = $this->createMock(BucketService::class);
+		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
 
 		$this->controller = new SettingsController(
 			$this->request,
 			$this->appConfig,
 			$this->bucketService,
+			$this->eventDispatcher,
 		);
 	}
 
@@ -95,12 +101,54 @@ final class SettingsControllerTest extends TestCase {
 		], $response->getData());
 	}
 
+	public function testSetConfigDispatchesAuditEvent(): void {
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(function (CriticalActionPerformedEvent $event): bool {
+				$this->assertSame('GCS settings were updated: autoclass enabled %s, terminal storage class %s', $event->getLogMessage());
+				$this->assertSame(['autoclassEnabled' => 'false', 'terminalStorageClass' => 'Nearline'], $event->getParameters());
+				$this->assertSame(Operation::SettingsUpdated->value, $event->getOperation());
+				return true;
+			}));
+
+		$this->controller->setConfig(false, 'Nearline');
+	}
+
+	public function testSetCredentialsStoresContentsAndDispatchesAuditEventWithoutCredentials(): void {
+		$file = tempnam(sys_get_temp_dir(), 'files_gcs');
+		file_put_contents($file, '{"private_key":"secret"}');
+		$this->request->method('getUploadedFile')
+			->with('credentials')
+			->willReturn(['tmp_name' => $file]);
+		$this->appConfig->expects($this->once())
+			->method('setAppValueString')
+			->with(ConfigLexicon::CREDENTIALS, '{"private_key":"secret"}');
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(function (CriticalActionPerformedEvent $event): bool {
+				$this->assertSame('GCS service account credentials were updated', $event->getLogMessage());
+				$this->assertSame([], $event->getParameters());
+				$this->assertSame(Operation::CredentialsUpdated->value, $event->getOperation());
+				return true;
+			}));
+
+		$response = $this->controller->setCredentials();
+		unlink($file);
+
+		$this->assertSame([
+			'success' => true,
+			'credentialsExist' => true,
+		], $response->getData());
+	}
+
 	public function testSetCredentialsWithoutUploadedFileReportsFailure(): void {
 		$this->request->method('getUploadedFile')
 			->with('credentials')
 			->willReturn(null);
 		$this->appConfig->expects($this->never())
 			->method('setAppValueString');
+		$this->eventDispatcher->expects($this->never())
+			->method('dispatchTyped');
 
 		$response = $this->controller->setCredentials();
 

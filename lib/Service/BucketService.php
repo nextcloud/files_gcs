@@ -12,10 +12,12 @@ namespace OCA\FilesGCS\Service;
 use Google\Auth\Credentials\ServiceAccountCredentials;
 use Google\Cloud\Storage\Bucket;
 use Google\Cloud\Storage\StorageClient;
+use OCA\FilesGCS\AuditLog\Operation;
 use OCA\FilesGCS\ConfigLexicon;
 use OCA\FilesGCS\Exceptions\BucketMissingException;
 use OCA\FilesGCS\ObjectStoreConfig;
 use OCP\AppFramework\Services\IAppConfig;
+use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
 
 class BucketService {
@@ -23,6 +25,7 @@ class BucketService {
 		private ObjectStoreConfig $objectStoreConfig,
 		private IAppConfig $appConfig,
 		private LoggerInterface $logger,
+		private IEventDispatcher $eventDispatcher,
 	) {
 	}
 
@@ -106,6 +109,13 @@ class BucketService {
 					'terminalStorageClass' => strtoupper($this->appConfig->getAppValueString(ConfigLexicon::TERMINAL_STORAGE_CLASS))
 				]
 			]);
+			$this->eventDispatcher->dispatchTyped(Operation::BucketAutoclassUpdated->event(
+				'Autoclass of GCS bucket %s was set to %s',
+				[
+					'bucketName' => $bucketName,
+					'enabled' => $enabled ? 'true' : 'false',
+				],
+			));
 
 			if (isset($response['autoclass']['enabled'])) {
 				return $response['autoclass']['enabled'];
